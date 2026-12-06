@@ -173,7 +173,6 @@ export class Evaluator {
 
 	}
 
-	// TODO: fix
 	evaluateHierarchy( root, target = new Brush() ) {
 
 		root.updateMatrixWorld( true );
@@ -190,14 +189,21 @@ export class Evaluator {
 
 				} else {
 
-					cb( child );
+					let brush = child;
+					if ( child._cachedGeometry && child._cachedGeometry.attributes.position ) {
+
+						brush = new Brush( child._cachedGeometry, child._cachedMaterials );
+						brush.matrixWorld.copy( child.matrixWorld );
+
+					}
+
+					cb( brush, child );
 
 				}
 
 			}
 
 		};
-
 
 		const traverse = brush => {
 
@@ -220,15 +226,15 @@ export class Evaluator {
 			if ( didChange && ! brush.isOperationGroup ) {
 
 				let result;
-				flatTraverse( brush, child => {
+				flatTraverse( brush, ( childBrush, operation ) => {
 
 					if ( ! result ) {
 
-						result = this.evaluate( brush, child, child.operation );
+						result = this.evaluate( brush, childBrush, operation.operation );
 
 					} else {
 
-						result = this.evaluate( result, child, child.operation );
+						result = this.evaluate( result, childBrush, operation.operation );
 
 					}
 
