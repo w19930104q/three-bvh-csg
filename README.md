@@ -148,10 +148,10 @@ The debug data object. Set `debug.enabled = true` before calling `evaluate` to c
 ### .useCDTClipping
 
 ```js
-useCDTClipping = false : Boolean
+useCDTClipping = true : Boolean
 ```
 
-An experimental triangle clipping implementation that uses "Constrained Delaunay Triangulation" to triangulate clipped triangles. It cn provide a more robust, simple triangulation at the cost of performance in some cases.
+A triangle clipping implementation that uses "Constrained Delaunay Triangulation" to triangulate clipped triangles. It provides a more robust, simple triangulation that keeps hole boundaries complete and winding consistent at the cost of performance in some cases. Set to `false` to use the legacy triangle splitter.
 
 ### .useGroups
 

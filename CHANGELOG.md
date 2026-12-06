@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Changed
+- Evaluator: "useCDTClipping" now defaults to `true` so boolean results keep hole boundaries complete with consistent triangle winding. The legacy splitter is still available by setting the flag to `false`.
+
+### Fixed
+- Fixed hollow / through-hole cut models showing the interior from some angles due to missing triangles along hole boundaries in the default clipping path.
+
 ## [0.0.19] - 2026-11-24
 ### Changed
 - Adjusted minimum three-mesh-bvh version.

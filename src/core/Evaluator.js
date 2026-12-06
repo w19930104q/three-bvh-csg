@@ -27,7 +27,7 @@ export class Evaluator {
 
 	constructor() {
 
-		this.triangleSplitter = new LegacyTriangleSplitter();
+		this.triangleSplitter = new CDTTriangleSplitter();
 		this.geometryBuilders = [];
 		this.attributes = [ 'position', 'uv', 'normal' ];
 		this.useGroups = true;

@@ -1,5 +1,6 @@
 import { ADDITION, Brush, DIFFERENCE, Evaluator, INTERSECTION, SUBTRACTION, computeMeshVolume } from '../src';
-import { SphereGeometry, BoxGeometry, CylinderGeometry, BufferAttribute } from 'three';
+import { isWaterTight } from '../src/utils/isWaterTight.js';
+import { SphereGeometry, BoxGeometry, CylinderGeometry, BufferAttribute, Vector3 } from 'three';
 
 describe( 'Evaluator', () => {
 
@@ -138,6 +139,184 @@ describe( 'Evaluator', () => {
 			expect( computeMeshVolume( result ) ).toBeCloseTo( 0 );
 
 		} );
+
+	} );
+
+} );
+
+describe( 'Hole Model Operations', () => {
+
+	// welds vertices within a tolerance and returns the edge use counts and
+	// direction sets for the triangles in the geometry
+	function getEdgeInfo( geometry, eps = 1e-5 ) {
+
+		const pos = geometry.attributes.position;
+		const index = geometry.index;
+		const triCount = index ? index.count / 3 : pos.count / 3;
+		const getVertex = i => new Vector3().fromBufferAttribute( pos, index ? index.getX( i ) : i );
+
+		// cluster corners into welded vertices
+		const grid = new Map();
+		const reps = [];
+		const repOf = new Array( triCount * 3 );
+		for ( let i = 0; i < triCount * 3; i ++ ) {
+
+			const v = getVertex( i );
+			const cx = Math.round( v.x / eps );
+			const cy = Math.round( v.y / eps );
+			const cz = Math.round( v.z / eps );
+			let found = - 1;
+			for ( let dx = - 1; dx <= 1 && found === - 1; dx ++ ) {
+
+				for ( let dy = - 1; dy <= 1 && found === - 1; dy ++ ) {
+
+					for ( let dz = - 1; dz <= 1 && found === - 1; dz ++ ) {
+
+						const arr = grid.get( `${ cx + dx }_${ cy + dy }_${ cz + dz }` );
+						if ( arr ) {
+
+							for ( const r of arr ) {
+
+								if ( reps[ r ].distanceTo( v ) <= eps ) {
+
+									found = r;
+									break;
+
+								}
+
+							}
+
+						}
+
+					}
+
+				}
+
+			}
+
+			if ( found === - 1 ) {
+
+				found = reps.length;
+				reps.push( v.clone() );
+				const key = `${ cx }_${ cy }_${ cz }`;
+				if ( ! grid.has( key ) ) {
+
+					grid.set( key, [] );
+
+				}
+
+				grid.get( key ).push( found );
+
+			}
+
+			repOf[ i ] = found;
+
+		}
+
+		// count edge uses and track traversal directions
+		const edgeMap = new Map();
+		for ( let t = 0; t < triCount; t ++ ) {
+
+			for ( let e = 0; e < 3; e ++ ) {
+
+				const r0 = repOf[ 3 * t + e ];
+				const r1 = repOf[ 3 * t + ( e + 1 ) % 3 ];
+				const key = r0 < r1 ? `${ r0 }|${ r1 }` : `${ r1 }|${ r0 }`;
+				if ( ! edgeMap.has( key ) ) {
+
+					edgeMap.set( key, { count: 0, directions: new Set() } );
+
+				}
+
+				const info = edgeMap.get( key );
+				info.count ++;
+				info.directions.add( `${ r0 }>${ r1 }` );
+
+			}
+
+		}
+
+		return { triCount, edgeMap };
+
+	}
+
+	it( 'should produce a closed, consistently wound result when cutting a through hole.', () => {
+
+		// fixed hole model: box with a cylindrical through hole
+		const box = new Brush( new BoxGeometry( 2, 2, 2 ) );
+		box.updateMatrixWorld();
+
+		const cyl = new Brush( new CylinderGeometry( 0.5, 0.5, 4, 32 ) );
+		cyl.updateMatrixWorld();
+
+		const evaluator = new Evaluator();
+		evaluator.useGroups = false;
+		const result = evaluator.evaluate( box, cyl, SUBTRACTION );
+
+		// the result should be water tight with every edge shared by exactly
+		// two triangles traversed in opposite directions
+		expect( isWaterTight( result ) ).toBe( true );
+
+		const { edgeMap } = getEdgeInfo( result.geometry );
+		for ( const { count, directions } of edgeMap.values() ) {
+
+			expect( count ).toBe( 2 );
+			expect( directions.size ).toBe( 2 );
+
+		}
+
+		// volume should match the box minus the inscribed cylinder prism
+		const prismVolume = 0.5 * 32 * 0.5 * 0.5 * Math.sin( 2 * Math.PI / 32 ) * 2;
+		expect( computeMeshVolume( result ) ).toBeCloseTo( 8 - prismVolume, 5 );
+
+	} );
+
+	it( 'should keep normals consistent with the outer surface around the hole.', () => {
+
+		const box = new Brush( new BoxGeometry( 2, 2, 2 ) );
+		box.updateMatrixWorld();
+
+		const cyl = new Brush( new CylinderGeometry( 0.5, 0.5, 4, 32 ) );
+		cyl.updateMatrixWorld();
+
+		const evaluator = new Evaluator();
+		evaluator.useGroups = false;
+		const result = evaluator.evaluate( box, cyl, SUBTRACTION );
+
+		// every attribute normal should agree with the geometric (winding) normal
+		const pos = result.geometry.attributes.position;
+		const nor = result.geometry.attributes.normal;
+		const index = result.geometry.index;
+		const triCount = index.count / 3;
+		const a = new Vector3();
+		const b = new Vector3();
+		const c = new Vector3();
+		const ab = new Vector3();
+		const ac = new Vector3();
+		const geoNormal = new Vector3();
+		const attrNormal = new Vector3();
+		for ( let t = 0; t < triCount; t ++ ) {
+
+			a.fromBufferAttribute( pos, index.getX( 3 * t ) );
+			b.fromBufferAttribute( pos, index.getX( 3 * t + 1 ) );
+			c.fromBufferAttribute( pos, index.getX( 3 * t + 2 ) );
+			ab.subVectors( b, a );
+			ac.subVectors( c, a );
+			geoNormal.crossVectors( ab, ac );
+			if ( geoNormal.lengthSq() < 1e-20 ) {
+
+				continue;
+
+			}
+
+			for ( let k = 0; k < 3; k ++ ) {
+
+				attrNormal.fromBufferAttribute( nor, index.getX( 3 * t + k ) );
+				expect( attrNormal.dot( geoNormal ) ).toBeGreaterThan( 0 );
+
+			}
+
+		}
 
 	} );
 
